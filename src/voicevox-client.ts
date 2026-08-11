@@ -5,9 +5,14 @@ export interface SpeakOptions {
   speaker: number;
   speedScale?: number;
   volumeScale?: number;
+  sequential?: boolean;
 }
 
 export class VoicevoxClient {
+  private static readonly LOCK_FILE_NAME = 'mcp-simple-voicevox-playback.lock';
+  private static readonly LOCK_STALE_MS = 60_000;
+  private static readonly LOCK_POLL_INTERVAL_MS = 100;
+
   private client: AxiosInstance;
 
   constructor(private endpoint: string) {
@@ -21,7 +26,8 @@ export class VoicevoxClient {
     text: string,
     speaker: number,
     speedScale?: number,
-    volumeScale?: number
+    volumeScale?: number,
+    sequential = true
   ): Promise<void> {
     try {
       // 音声クエリの作成
@@ -57,7 +63,17 @@ export class VoicevoxClient {
       );
 
       // 音声データの再生（一時的に音声ファイルとして保存して再生）
-      await this.playAudio(synthesisResponse.data);
+      // sequential指定時は他プロセス・他セッションの再生と重ならないよう排他ロックを取る
+      if (sequential) {
+        await this.acquireLock();
+        try {
+          await this.playAudio(synthesisResponse.data);
+        } finally {
+          await this.releaseLock();
+        }
+      } else {
+        await this.playAudio(synthesisResponse.data);
+      }
     } catch (error) {
       if (axios.isAxiosError(error)) {
         if (error.code === 'ECONNREFUSED') {
@@ -70,6 +86,59 @@ export class VoicevoxClient {
         );
       }
       throw error;
+    }
+  }
+
+  // 複数プロセス・セッションからの再生が重ならないよう、一時ディレクトリのロックファイルで排他制御する
+  private async acquireLock(): Promise<void> {
+    const fs = await import('fs');
+    const path = await import('path');
+    const os = await import('os');
+    const lockFilePath = path.join(os.tmpdir(), VoicevoxClient.LOCK_FILE_NAME);
+
+    for (;;) {
+      try {
+        const fd = fs.openSync(lockFilePath, 'wx');
+        fs.closeSync(fd);
+        return;
+      } catch (error) {
+        const err = error as { code?: string };
+        if (err.code !== 'EEXIST') {
+          throw error;
+        }
+
+        // クラッシュ等でロックが残った場合に備え、一定時間経過していたら破棄して取り直す
+        try {
+          const stat = fs.statSync(lockFilePath);
+          if (Date.now() - stat.mtimeMs > VoicevoxClient.LOCK_STALE_MS) {
+            fs.unlinkSync(lockFilePath);
+            continue;
+          }
+        } catch {
+          // 他プロセスが既に解放していた場合は即座に取り直す
+          continue;
+        }
+
+        await new Promise((resolve) =>
+          setTimeout(resolve, VoicevoxClient.LOCK_POLL_INTERVAL_MS)
+        );
+      }
+    }
+  }
+
+  private async releaseLock(): Promise<void> {
+    const fs = await import('fs');
+    const path = await import('path');
+    const os = await import('os');
+    const lockFilePath = path.join(os.tmpdir(), VoicevoxClient.LOCK_FILE_NAME);
+
+    try {
+      fs.unlinkSync(lockFilePath);
+    } catch (error) {
+      const err = error as { code?: string };
+      if (err.code !== 'ENOENT') {
+        console.error('ロックファイルの解放に失敗:', error);
+      }
     }
   }
 

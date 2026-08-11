@@ -63,7 +63,8 @@ MCPクライアントを再起動後、`speak`ツールが利用できます。
   "speaker": 1,
   "speedScale": 1.3,
   "volumeScale": 1.5,
-  "async": true
+  "async": true,
+  "sequential": true
 }
 ```
 

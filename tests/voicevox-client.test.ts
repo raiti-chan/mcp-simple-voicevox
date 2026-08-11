@@ -22,12 +22,14 @@ describe('VoicevoxClient', () => {
         speaker: 1,
         speedScale: 1.0,
         volumeScale: 1.0,
+        sequential: true,
       };
 
       expect(typeof options.text).toBe('string');
       expect(typeof options.speaker).toBe('number');
       expect(typeof options.speedScale).toBe('number');
       expect(typeof options.volumeScale).toBe('number');
+      expect(typeof options.sequential).toBe('boolean');
     });
   });
 });
