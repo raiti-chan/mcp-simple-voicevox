@@ -60,6 +60,11 @@ class VoicevoxMCPServer {
                   description:
                     '非同期再生モード（falseの場合、音声再生の完了を待ちます。デフォルトtrue）',
                 },
+                sequential: {
+                  type: 'boolean',
+                  description:
+                    '音声再生の排他制御（trueの場合、他プロセス・他セッションの再生と重ならないよう順番待ちする。デフォルトtrue）',
+                },
               },
               required: ['text', 'speaker'],
             },
@@ -76,19 +81,26 @@ class VoicevoxMCPServer {
             speaker,
             speedScale,
             async: isAsync = true,
+            sequential = true,
           } = request.params.arguments as {
             text: string;
             speaker: number;
             speedScale?: number;
             async?: boolean;
+            sequential?: boolean;
           };
 
           if (isAsync) {
             this.voicevoxClient
-              .speak(text, speaker, speedScale)
+              .speak(text, speaker, speedScale, sequential)
               .catch((e) => console.error(e));
           } else {
-            await this.voicevoxClient.speak(text, speaker, speedScale);
+            await this.voicevoxClient.speak(
+              text,
+              speaker,
+              speedScale,
+              sequential
+            );
           }
 
           return {
